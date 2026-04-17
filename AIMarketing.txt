@@ -1,0 +1,12 @@
+Local
+cd E:\ShopQR\AI-Marketing
+docker build -t ai-marketing .
+docker save -o ai-marketing.tar ai-marketing
+scp -i C:\Users\Admin\my-gcp-key ai-marketing.tar dev-duy@34.28.169.52:~/
+
+đăng nhập vào server công ty: ssh -i C:\Users\Admin\my-gcp-key dev-duy@34.28.169.52
+Server
+docker load -i ai-marketing.tar
+docker rm -f ai-marketing
+docker run -d --name ai-marketing --env-file .env.ai-marketing --restart always ai-marketing
+docker logs -f ai-marketing
