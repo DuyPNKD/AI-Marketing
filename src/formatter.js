@@ -18,52 +18,53 @@ export function formatPercent(num) {
 }
 
 /**
- * Xây dựng nội dung báo cáo Telegram
- * @param {Object} data - Dữ liệu báo cáo tổng hợp 
- * @returns {string} Nội dung text báo cáo
+ * Format hiển thị 9 thông số cho 1 Page
+ * @param {Object} data 
+ * @returns {string} 
  */
-export function buildReport(data) {
-  const { date, spend, mess, messKetNoi, doanhSo } = data;
+export function formatPageDetails(data) {
+  const { displayName, spend, mess, messKetNoi, doanhSo } = data;
 
   const cpqc = spend;
   const costPerMess = mess > 0 ? (cpqc / mess) : 0;
   const costPerMessKetNoi = messKetNoi > 0 ? (cpqc / messKetNoi) : 0;
   
-  // ROAS (Return On Ad Spend) = (Doanh số / CPQC) * 100
   const roas = cpqc > 0 ? (doanhSo / cpqc) : 0;
   const tongDsCp = doanhSo === 0 ? 0 : roas;
 
-  // Tỉ lệ chuyển đổi = (Mess kết nối / Mess) * 100
   const conversionRate = mess > 0 ? (messKetNoi / mess) : 0;
 
-  // Tỉ lệ chốt = (Doanh số / Mess kết nối) * 100
-  // Nếu Doanh số = 0 thì Tỉ lệ chốt = 0% để tránh lỗi logic/Infinity
   let closingRate = 0;
   if (doanhSo > 0 && messKetNoi > 0) {
      closingRate = doanhSo / messKetNoi;
   }
 
-  const dateStr = formatDate(date);
-
-  const sourceDisplay = data.pageName && data.pageName !== 'CRM' 
-    ? `Facebook Ads + ${data.pageName}` 
-    : 'Facebook Ads + CRM';
-
-  return `📊 <b>BÁO CÁO MKT NGÀY ${dateStr}</b>
-
+  return `📌 <b>${displayName}</b>
 💰 CPQC: ${formatCurrency(cpqc)}
-
 💬 Mess: ${formatNumber(mess)}
-📞 Mess kết nối (khách cho số): ${formatNumber(messKetNoi)}
-
+📞 Khách cho số: ${formatNumber(messKetNoi)}
 📈 $/Mess: ${formatCurrency(costPerMess)}
-📈 $/Mess kết nối: ${formatCurrency(costPerMessKetNoi)}
-
+📈 $/Khách cho số: ${formatCurrency(costPerMessKetNoi)}
 💰 Doanh số: ${formatCurrency(doanhSo)}
 📊 TỔNG DS/CP: ${formatPercent(tongDsCp)}
-
 🔄 Tỉ lệ chuyển đổi: ${formatPercent(conversionRate)}
-🔄 Tỉ lệ chốt (qua mess kết nối): ${formatPercent(closingRate)}
+🔄 Tỉ lệ chốt: ${formatPercent(closingRate)}`;
+}
 
-📌 Nguồn: ${sourceDisplay}`;
+/**
+ * Format phần tổng cộng
+ * @param {Object} data 
+ * @returns {string} 
+ */
+export function formatTotalSummary(data) {
+  const { totalSpend, totalMess, totalMessKetNoi } = data;
+  
+  const avgCostPerMess = totalMess > 0 ? (totalSpend / totalMess) : 0;
+
+  return `────────────────
+📊 <b>TỔNG CỘNG</b>
+💰 Tổng CPQC: ${formatCurrency(totalSpend)}
+💬 Tổng Mess: ${formatNumber(totalMess)}
+📞 Tổng Khách cho số: ${formatNumber(totalMessKetNoi)}
+📈 TB $/Mess: ${formatCurrency(avgCostPerMess)}`;
 }

@@ -1,74 +1,141 @@
 import axios from 'axios';
 
+// Hàm hỗ trợ delay
+const delay = ms => new Promise(res => setTimeout(res, ms));
+
 /**
- * Lấy dữ liệu từ Facebook Marketing API
- * @param {string} adId ID của quảng cáo
+ * Lấy dữ liệu tổng hợp từ tất cả các quảng cáo đang hoạt động của một Page
+ * @param {string} pageId ID của Fanpage cần lọc
  * @param {string} accessToken Facebook Access Token
- * @returns {Promise<{spend: number, messagingStarted: number, lead: number}>}
+ * @param {string} adAccountId ID của Tài khoản quảng cáo (VD: act_123456789)
+ * @returns {Promise<{spend: number, messagingStarted: number, lead: number, pageName: string}>}
  */
-export async function getFacebookData(adId, accessToken) {
+export async function getFacebookData(pageId, accessToken, adAccountId) {
+  let totalSpend = 0;
+  let totalMessagingStarted = 0;
+  let totalLead = 0;
+  
+  // Xác định tên Page, nếu là page 835697369637417 thì hardcode tên cho đẹp, nếu không cứ để ID
+  let pageName = 'CRM';
+  if (pageId === '835697369637417') {
+    pageName = 'Page 4 Giải pháp';
+  } else if (pageId) {
+    pageName = `Page ${pageId}`;
+  }
+
   try {
-    const url = `https://graph.facebook.com/v25.0/${adId}/insights`;
-    const response = await axios.get(url, {
+    // 1. Lấy danh sách tất cả Campaign đang hoạt động
+    console.log(`[Facebook API] Lấy danh sách Campaign ACTIVE từ tài khoản ${adAccountId}...`);
+    const campaignsUrl = `https://graph.facebook.com/v25.0/${adAccountId}/campaigns`;
+    const campaignsResponse = await axios.get(campaignsUrl, {
       params: {
-        fields: 'spend,actions{action_type,value}',
-        date_preset: 'yesterday',
+        fields: 'id,name',
+        effective_status: '["ACTIVE"]',
         access_token: accessToken,
       },
     });
 
-    const data = response.data.data?.[0];
+    const campaigns = campaignsResponse.data.data || [];
+    console.log(`[Facebook API] Tìm thấy ${campaigns.length} Campaign đang hoạt động.`);
 
-    if (!data) {
-      return { spend: 0, messagingStarted: 0, lead: 0 };
+    if (campaigns.length === 0) {
+      return { spend: 0, messagingStarted: 0, lead: 0, pageName };
     }
 
-    const spend = parseFloat(data.spend) || 0;
-    
-    let messagingStarted = 0;
-    let lead = 0;
+    // 2 & 3. Với mỗi Campaign, lấy danh sách Ad đang hoạt động
+    for (const campaign of campaigns) {
+      console.log(`[Facebook API] Đang lấy Ads cho Campaign: ${campaign.name} (${campaign.id})`);
+      const adsUrl = `https://graph.facebook.com/v25.0/${adAccountId}/ads`;
+      
+      const filteringStr = JSON.stringify([{
+        "field": "campaign.id",
+        "operator": "IN",
+        "value": [campaign.id]
+      }]);
 
-    if (data.actions && Array.isArray(data.actions)) {
-      data.actions.forEach(action => {
-        if (action.action_type === 'onsite_conversion.messaging_conversation_started_7d') {
-          messagingStarted = parseInt(action.value, 10) || 0;
-        }
-        if (action.action_type === 'onsite_conversion.lead') {
-          lead = parseInt(action.value, 10) || 0;
-        }
-      });
-    }
-
-    // Gọi thêm API lấy thông tin creative để bóc Page ID
-    let pageName = 'CRM'; // Default name fallback
-    try {
-      const urlAd = `https://graph.facebook.com/v25.0/${adId}`;
-      const responseAd = await axios.get(urlAd, {
+      const adsResponse = await axios.get(adsUrl, {
         params: {
-          fields: 'name,creative{object_story_id}',
+          fields: 'id,name,creative{object_story_id}',
+          effective_status: '["ACTIVE"]',
+          filtering: filteringStr,
           access_token: accessToken,
-        }
+        },
       });
-      const objectStoryId = responseAd.data?.creative?.object_story_id;
-      if (objectStoryId) {
-        // object_story_id thường có dạng {page_id}_{post_id}
-        const pageId = objectStoryId.split('_')[0];
-        
-        // Map Page ID với Tên Page theo yêu cầu
-        if (pageId === '835697369637417') {
-          pageName = 'Page 4 Giải pháp';
-        } else {
-          // Fallback hiển thị ID nếu có page khác
-          pageName = `Page ${pageId}`;
-        }
+
+      const ads = adsResponse.data.data || [];
+      
+      if (ads.length === 0) {
+        console.log(`[Facebook API] -> Bỏ qua Campaign này vì không có Ad nào ACTIVE.`);
+        continue;
       }
-    } catch (err) {
-      console.warn('Không thể lấy thông tin Page ID từ Ads:', err.response?.data || err.message);
+
+      // 4. Lọc Ad thuộc Page và lấy Insights
+      for (const ad of ads) {
+        // Kiểm tra xem Ad có thuộc Page ID cần tìm hay không
+        // Nếu pageId trống thì lấy hết tất cả các Ad
+        if (pageId) {
+          const objectStoryId = ad.creative?.object_story_id;
+          if (!objectStoryId || !objectStoryId.startsWith(`${pageId}_`)) {
+            // Bỏ qua Ad nếu không thuộc Page ID này
+            continue;
+          }
+        }
+
+        console.log(`[Facebook API] -> Đang lấy Insights cho Ad hợp lệ: ${ad.name} (${ad.id})`);
+        
+        const insightsUrl = `https://graph.facebook.com/v25.0/${ad.id}/insights`;
+        
+        try {
+          const insightsResponse = await axios.get(insightsUrl, {
+            params: {
+              fields: 'spend,actions{action_type,value}',
+              date_preset: 'yesterday',
+              access_token: accessToken,
+            },
+          });
+
+          const insightData = insightsResponse.data.data?.[0];
+
+          if (insightData) {
+            const adSpend = parseFloat(insightData.spend) || 0;
+            let adMessagingStarted = 0;
+            let adLead = 0;
+
+            if (insightData.actions && Array.isArray(insightData.actions)) {
+              insightData.actions.forEach(action => {
+                if (action.action_type === 'onsite_conversion.messaging_conversation_started_7d') {
+                  adMessagingStarted = parseInt(action.value, 10) || 0;
+                }
+                if (action.action_type === 'onsite_conversion.lead') {
+                  adLead = parseInt(action.value, 10) || 0;
+                }
+              });
+            }
+
+            totalSpend += adSpend;
+            totalMessagingStarted += adMessagingStarted;
+            totalLead += adLead;
+          }
+        } catch (insightErr) {
+          console.warn(`[Facebook API] -> Lỗi khi lấy Insights cho Ad ${ad.id}:`, insightErr.response?.data || insightErr.message);
+          // Vẫn tiếp tục chạy với các ad khác
+        }
+
+        // Tình huống: Rate limit -> Chạy tuần tự, delay 0.5s giữa các request
+        await delay(500);
+      }
     }
 
-    return { spend, messagingStarted, lead, pageName };
+    return { 
+      spend: totalSpend, 
+      messagingStarted: totalMessagingStarted, 
+      lead: totalLead, 
+      pageName 
+    };
+
   } catch (error) {
-    console.error('Lỗi khi lấy dữ liệu từ Facebook:', error.response?.data || error.message);
-    return { spend: 0, messagingStarted: 0, lead: 0, pageName: 'CRM' };
+    console.error('Lỗi khi xử lý dữ liệu từ Facebook API:', error.response?.data || error.message);
+    // Trả về số liệu bằng 0 nếu lỗi toàn cục, vẫn giữ tên page
+    return { spend: 0, messagingStarted: 0, lead: 0, pageName };
   }
 }

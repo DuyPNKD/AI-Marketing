@@ -2,25 +2,19 @@ import 'dotenv/config';
 import schedule from 'node-schedule';
 import { getFacebookData } from './facebook.js';
 import { getCrmData } from './crm.js';
-import { buildReport } from './formatter.js';
+import { formatPageDetails, formatTotalSummary, formatDate } from './formatter.js';
 import { sendTelegramMessage } from './telegram.js';
+import { PAGES } from './config.js';
 
 async function runReport() {
   try {
     console.log('Bắt đầu sinh báo cáo ngày hôm qua...');
     const fbAccessToken = process.env.FB_ACCESS_TOKEN;
-    const fbAdId = process.env.FB_AD_ID || '120238664903290478';
     const telegramBotToken = process.env.TELEGRAM_BOT_TOKEN;
-    const telegramChatId = process.env.TELEGRAM_CHAT_ID;
+    const mainTelegramChatId = process.env.MAIN_TELEGRAM_CHAT_ID;
 
-    if (!fbAccessToken || !telegramBotToken || !telegramChatId) {
-      throw new Error('Thiếu biến môi trường (FB_ACCESS_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID). Vui lòng cấu hình.');
-    }
-
-    // Gửi thông báo test khi chạy ở máy local (không phải trên GitHub Actions)
-    if (!process.env.GITHUB_ACTIONS) {
-      console.log('Đang gửi thông báo test chạy local...');
-      await sendTelegramMessage(telegramBotToken, telegramChatId, '<i>[Local Test] Dự án báo cáo MKT vừa được khởi chạy thành công, đang tiến hành tổng hợp dữ liệu...</i>');
+    if (!fbAccessToken || !telegramBotToken || !mainTelegramChatId) {
+      throw new Error('Thiếu biến môi trường (FB_ACCESS_TOKEN, TELEGRAM_BOT_TOKEN, MAIN_TELEGRAM_CHAT_ID). Vui lòng cấu hình.');
     }
 
     // Tính toán ngày hôm qua theo múi giờ UTC+7
@@ -30,39 +24,59 @@ async function runReport() {
     const yesterdayDate = new Date(utc7Time);
     yesterdayDate.setDate(yesterdayDate.getDate() - 1);
 
-    // 1. Lấy dữ liệu từ Facebook
-    console.log(`Đang lấy dữ liệu Facebook cho ad id: ${fbAdId}`);
-    const fbData = await getFacebookData(fbAdId, fbAccessToken);
-    
-    // 2. Lấy dữ liệu từ CRM
-    console.log('Đang lấy dữ liệu CRM...');
-    const crmData = await getCrmData(yesterdayDate);
+    const dateStr = formatDate(yesterdayDate);
+    let finalMessage = `📊 <b>BÁO CÁO TỔNG HỢP NGÀY ${dateStr}</b>\n\n`;
 
-    // 3. Tổng hợp dữ liệu
-    // Ưu tiên messKetNoiThucTe từ CRM, nếu bằng 0 hoặc không có thì dùng lead từ Facebook
-    const messKetNoi = crmData.messKetNoiThucTe > 0 ? crmData.messKetNoiThucTe : fbData.lead;
+    let totalSpend = 0;
+    let totalMess = 0;
+    let totalMessKetNoi = 0;
 
-    const reportData = {
-      date: yesterdayDate,
-      spend: fbData.spend,
-      mess: fbData.messagingStarted,
-      messKetNoi: messKetNoi,
-      doanhSo: crmData.doanhSo,
-      pageName: fbData.pageName
-    };
+    for (const page of PAGES) {
+      console.log(`\n--- Bắt đầu xử lý Page: ${page.displayName} ---`);
+      
+      // 1. Lấy dữ liệu từ Facebook
+      console.log(`Đang lấy dữ liệu Facebook cho tài khoản: ${page.adAccountId}, page: ${page.pageId}`);
+      const fbData = await getFacebookData(page.pageId, fbAccessToken, page.adAccountId);
+      
+      // 2. Lấy dữ liệu từ CRM (đọc từ group Telegram riêng của Page)
+      console.log(`Đang lấy dữ liệu CRM từ group: ${page.telegramChatId}...`);
+      const crmData = await getCrmData(yesterdayDate, page.telegramChatId);
 
-    console.log('Dữ liệu tổng hợp:', reportData);
+      // 3. Tổng hợp dữ liệu
+      // Theo yêu cầu mới, lấy từ khách cho số từ Telegram group
+      const messKetNoi = crmData.messKetNoiThucTe;
 
-    // 4. Xây dựng báo cáo
-    let message = buildReport(reportData);
-    if (!process.env.GITHUB_ACTIONS) {
-      message = '<b>[BẢN TEST LOCAL]</b>\n' + message;
+      const pageData = {
+        displayName: page.displayName,
+        spend: fbData.spend,
+        mess: fbData.messagingStarted,
+        messKetNoi: messKetNoi,
+        doanhSo: crmData.doanhSo
+      };
+
+      // Cộng dồn vào tổng
+      totalSpend += pageData.spend;
+      totalMess += pageData.mess;
+      totalMessKetNoi += pageData.messKetNoi;
+
+      // 4. Format và nối vào báo cáo
+      finalMessage += formatPageDetails(pageData) + '\n\n';
     }
-    console.log('\n--- NỘI DUNG BÁO CÁO ---\n', message, '\n-------------------------\n');
 
-    // 5. Gửi lên Telegram
+    // 5. Thêm phần tổng kết
+    const summaryData = {
+      totalSpend,
+      totalMess,
+      totalMessKetNoi
+    };
+    finalMessage += formatTotalSummary(summaryData) + '\n\n';
+    finalMessage += `📌 Nguồn: Facebook Ads + Telegram`;
+
+    console.log('\n--- NỘI DUNG BÁO CÁO ---\n', finalMessage, '\n-------------------------\n');
+
+    // 6. Gửi lên Telegram Group chung
     console.log('Đang gửi tin nhắn Telegram...');
-    await sendTelegramMessage(telegramBotToken, telegramChatId, message);
+    await sendTelegramMessage(telegramBotToken, mainTelegramChatId, finalMessage);
     console.log('Hoàn thành lấy dữ liệu và gửi báo cáo!');
   } catch (error) {
     console.error('Lỗi trong quá trình chạy script báo cáo:', error.message);
@@ -80,16 +94,24 @@ function scheduleJobs() {
   });
 }
 
-// Chạy hàm lập lịch
-scheduleJobs();
+// Kiểm tra môi trường để quyết định cách chạy
+const isLocal = process.env.NODE_ENV === 'development';
+const isRunNowFlag = process.env.GITHUB_ACTIONS || process.argv.includes('--run-now');
 
-// Nếu cờ GITHUB_ACTIONS được bật, hoặc user tự truyền params vào thì chạy ngay thay vì lập lịch
-if (process.env.GITHUB_ACTIONS || process.argv.includes('--run-now')) {
-  console.log('⚙️ Chế độ Run-Now được kích hoạt. Đang chạy báo cáo lập tức...');
+if (isLocal || isRunNowFlag) {
+  console.log('⚙️ Môi trường thiết lập chạy lập tức (Local / Run-Now). Đang tổng hợp báo cáo...');
   runReport().then(() => {
-    // Nếu là chế độ test Run-now, ta đóng giả lập luôn để không bị kẹt process
-    if (process.argv.includes('--run-now')) {
-      process.exit(0);
-    }
+    console.log('✅ Hoàn thành test gửi báo cáo ở Local/Run-Now. Thoát tiến trình...');
+    process.exit(0);
+  });
+} else {
+  // Nếu là môi trường production (thường trực trên server) thì cài đặt lập lịch
+  console.log('🌍 Môi trường Server. Đang chạy thử 1 bản báo cáo để kiểm tra kết quả...');
+  
+
+  // Chạy ngay 1 lần để User kiểm tra trên Telegram, sau đó mới đặt lịch hẹn giờ 8h sáng
+  runReport().then(() => {
+    console.log('✅ Đã xuất báo cáo khởi động xong. Bật chế độ đợi lịch gửi 8:00 AM hàng ngày.');
+    scheduleJobs();
   });
 }

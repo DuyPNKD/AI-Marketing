@@ -95,7 +95,7 @@ async function fetchMessagesWithRetry(client, chatId, options, maxRetries = 3) {
  * @param {string} yyyy_mm_dd Ngày cần lọc (VD: "2026-04-15")
  * @returns {Promise<{count: number, leads: Array, error: string|null}>}
  */
-export async function getLeadsFromTelegram(yyyy_mm_dd) {
+export async function getLeadsFromTelegram(yyyy_mm_dd, chatId) {
   let client;
   try {
     const stringSession = new StringSession(getSavedSession());
@@ -117,7 +117,7 @@ export async function getLeadsFromTelegram(yyyy_mm_dd) {
       saveSession(newSessionString);
     }
 
-    const chatId = '-5298923561';
+    // Đã sử dụng chatId truyền vào từ biến
 
     // 6. Xử lý thời gian (UTC+7)
     // Parse "YYYY-MM-DD"
@@ -166,7 +166,7 @@ export async function getLeadsFromTelegram(yyyy_mm_dd) {
 
           // Nằm đúng trong ngày -> Kiểm tra text
           // 5. Lọc tin nhắn (CẦN CÓ CHUỖI CHÍNH XÁC DO TỪ BOT NÉM RA)
-          if (msg.message.includes('🚀 KHÁCH HÀNG TIỀM NĂNG MỚI')) {
+          if (msg.message.includes('🚀 KHÁCH HÀNG TIỀM NĂNG MỚI TỪ FACEBOOK')) {
             // 7. Trích xuất thông tin khách hàng
             const leadData = extractLeadInfo(msg.message);
             // Gắn thêm raw message và id để lỡ sau debug dễ

@@ -5,7 +5,7 @@ import { getLeadsFromTelegram } from './telegram-userbot.js';
  * @param {Date} yesterdayDate Ngày hôm qua
  * @returns {Promise<{messKetNoiThucTe: number, doanhSo: number}>}
  */
-export async function getCrmData(yesterdayDate) {
+export async function getCrmData(yesterdayDate, chatId) {
   // Chuyển Date object thành chuỗi "YYYY-MM-DD" để truyền cho Userbot
   const y = yesterdayDate.getFullYear();
   const m = String(yesterdayDate.getMonth() + 1).padStart(2, '0');
@@ -13,7 +13,7 @@ export async function getCrmData(yesterdayDate) {
   const yyyy_mm_dd = `${y}-${m}-${d}`;
 
   console.log(`Đang cào dữ liệu qua Userbot cho ngày: ${yyyy_mm_dd}...`);
-  const result = await getLeadsFromTelegram(yyyy_mm_dd);
+  const result = await getLeadsFromTelegram(yyyy_mm_dd, chatId);
   
   if (result.error) {
     console.error('❌ Lỗi khi lấy dữ liệu CRM (Userbot):', result.error);

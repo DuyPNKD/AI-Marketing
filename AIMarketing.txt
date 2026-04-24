@@ -10,3 +10,8 @@ docker load -i ai-marketing.tar
 docker rm -f ai-marketing
 docker run -d --name ai-marketing --env-file .env.ai-marketing --restart always ai-marketing
 docker logs -f ai-marketing
+
+sửa file env
+nano .env.ai-marketing
+check file env
+cat .env.ai-marketing
