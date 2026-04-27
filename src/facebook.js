@@ -94,6 +94,8 @@ export async function getFacebookData(pageId, accessToken, adAccountId) {
       totalLead += adLead;
     }
 
+    totalSpend = totalSpend * 1.1;
+
     return { 
       spend: totalSpend, 
       messagingStarted: totalMessagingStarted, 
@@ -192,6 +194,8 @@ export async function getFacebookDataByDateRange(pageId, accessToken, adAccountI
       totalMessagingStarted += adMessagingStarted;
       totalLead += adLead;
     }
+
+    totalSpend = totalSpend * 1.1;
 
     return { 
       spend: totalSpend, 
