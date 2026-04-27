@@ -68,3 +68,23 @@ export function formatTotalSummary(data) {
 📞 Tổng Khách cho số: ${formatNumber(totalMessKetNoi)}
 📈 TB $/Mess: ${formatCurrency(avgCostPerMess)}`;
 }
+
+/**
+ * Format toàn bộ báo cáo tháng
+ * @param {Array} pagesData Danh sách dữ liệu từng page
+ * @param {string} monthYear Tiêu đề tháng năm (VD: 03/2026)
+ * @param {Object} totalData Dữ liệu tổng cộng
+ * @returns {string}
+ */
+export function formatMonthlyReport(pagesData, monthYear, totalData) {
+  let report = `📊 <b>BÁO CÁO TỔNG HỢP THÁNG ${monthYear}</b>\n\n`;
+  
+  for (const page of pagesData) {
+    report += formatPageDetails(page) + '\n\n';
+  }
+  
+  report += formatTotalSummary(totalData) + '\n\n';
+  report += `📌 Nguồn: Facebook Ads`;
+  
+  return report;
+}

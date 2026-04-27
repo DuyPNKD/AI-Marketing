@@ -1,10 +1,11 @@
 import 'dotenv/config';
 import schedule from 'node-schedule';
 import { getFacebookData } from './facebook.js';
-import { getCrmData } from './crm.js';
+import { getLeadCountFromAPI } from './crm.js';
 import { formatPageDetails, formatTotalSummary, formatDate } from './formatter.js';
 import { sendTelegramMessage } from './telegram.js';
 import { PAGES } from './config.js';
+import { runMonthlyReport } from './monthly.js';
 
 async function runReport() {
   try {
@@ -38,12 +39,11 @@ async function runReport() {
       console.log(`Đang lấy dữ liệu Facebook cho tài khoản: ${page.adAccountId}, page: ${page.pageId}`);
       const fbData = await getFacebookData(page.pageId, fbAccessToken, page.adAccountId);
       
-      // 2. Lấy dữ liệu từ CRM (đọc từ group Telegram riêng của Page)
-      console.log(`Đang lấy dữ liệu CRM từ group: ${page.telegramChatId}...`);
-      const crmData = await getCrmData(yesterdayDate, page.telegramChatId);
+      // 2. Lấy dữ liệu từ CRM
+      console.log(`Đang lấy dữ liệu CRM từ API cho MKTName: ${page.mktName}...`);
+      const crmData = await getLeadCountFromAPI(page.mktName, 2);
 
       // 3. Tổng hợp dữ liệu
-      // Theo yêu cầu mới, lấy từ khách cho số từ Telegram group
       const messKetNoi = crmData.messKetNoiThucTe;
 
       const pageData = {
@@ -91,6 +91,7 @@ function scheduleJobs() {
   schedule.scheduleJob({ hour: 8, minute: 0, tz: 'Asia/Ho_Chi_Minh' }, async () => {
     console.log(`\n⏰ [${new Date().toLocaleString()}] Tới giờ lên bài! Đang gọi hàm tạo báo cáo...`);
     await runReport();
+    await runMonthlyReport();
   });
 }
 
@@ -100,7 +101,11 @@ const isRunNowFlag = process.env.GITHUB_ACTIONS || process.argv.includes('--run-
 
 if (isLocal || isRunNowFlag) {
   console.log('⚙️ Môi trường thiết lập chạy lập tức (Local / Run-Now). Đang tổng hợp báo cáo...');
-  runReport().then(() => {
+  runReport().then(async () => {
+    
+    console.log('Chạy báo cáo tháng...');
+    await runMonthlyReport();
+
     console.log('✅ Hoàn thành test gửi báo cáo ở Local/Run-Now. Thoát tiến trình...');
     process.exit(0);
   });
@@ -108,9 +113,10 @@ if (isLocal || isRunNowFlag) {
   // Nếu là môi trường production (thường trực trên server) thì cài đặt lập lịch
   console.log('🌍 Môi trường Server. Đang chạy thử 1 bản báo cáo để kiểm tra kết quả...');
   
-
   // Chạy ngay 1 lần để User kiểm tra trên Telegram, sau đó mới đặt lịch hẹn giờ 8h sáng
-  runReport().then(() => {
+  runReport().then(async () => {
+    console.log('Gửi kèm 1 bản báo cáo tháng khởi động để xem...');
+    await runMonthlyReport();
     console.log('✅ Đã xuất báo cáo khởi động xong. Bật chế độ đợi lịch gửi 8:00 AM hàng ngày.');
     scheduleJobs();
   });
